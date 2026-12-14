@@ -1,0 +1,126 @@
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_name:
+        description: Release name
+        required: true
+        type: string
+      tag:
+        description: Tag and version for the release (for example, v1.0.0)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Validate release inputs
+        shell: bash
+        env:
+          RELEASE_NAME: ${{ inputs.release_name }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          if [[ ! "$RELEASE_NAME" =~ [^[:space:]] ]]; then
+            echo "Release name must not be empty or whitespace." >&2
+            exit 1
+          fi
+          if [[ ! "$TAG" =~ ^[A-Za-z0-9][A-Za-z0-9._+-]*$ ]] || ! git check-ref-format "refs/tags/$TAG"; then
+            echo "Tag must be a valid Git tag containing only letters, numbers, '.', '_', '+', or '-', and must start with a letter or number." >&2
+            exit 1
+          fi
+
+  build:
+    needs: validate
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            runtime: win-x64
+            platform: windows
+          - os: ubuntu-24.04
+            runtime: linux-x64
+            platform: linux
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 11.0.x
+      - name: Install Linux Native AOT prerequisites
+        if: matrix.platform == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang zlib1g-dev
+      - name: Publish Native AOT executable
+        shell: pwsh
+        run: dotnet publish PlantUmlClient.slnx --configuration Release --runtime ${{ matrix.runtime }} --self-contained true -p:PublishAot=true --output (Join-Path $env:RUNNER_TEMP 'publish')
+      - name: Package Windows build
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        env:
+          TAG: ${{ inputs.tag }}
+        run: Compress-Archive -Path (Join-Path $env:RUNNER_TEMP 'publish\*') -DestinationPath "plantumlclient_windows_x64_$env:TAG.zip"
+      - name: Package Linux build
+        if: matrix.platform == 'linux'
+        shell: bash
+        env:
+          TAG: ${{ inputs.tag }}
+        run: tar -czf "plantumlclient_linux_x64_${TAG}.tar.gz" -C "$RUNNER_TEMP/publish" .
+      - name: Upload release archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: package-${{ matrix.platform }}
+          path: plantumlclient_${{ matrix.platform }}_x64_${{ inputs.tag }}.*
+          if-no-files-found: error
+
+  release:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - name: Download release archives
+        uses: actions/download-artifact@v4
+        with:
+          pattern: package-*
+          path: release-artifacts
+          merge-multiple: true
+      - name: Create tag and release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_NAME: ${{ inputs.release_name }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          windows_archive="release-artifacts/plantumlclient_windows_x64_${TAG}.zip"
+          linux_archive="release-artifacts/plantumlclient_linux_x64_${TAG}.tar.gz"
+          test -f "$windows_archive"
+          test -f "$linux_archive"
+          if git ls-remote --exit-code --refs origin "refs/tags/$TAG"; then
+            echo "Tag '$TAG' already exists." >&2
+            exit 1
+          else
+            status=$?
+            if [ "$status" -ne 2 ]; then
+              exit "$status"
+            fi
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag "$TAG" "$GITHUB_SHA"
+          git push origin "refs/tags/$TAG"
+          gh release create "$TAG" "$windows_archive" "$linux_archive" --verify-tag --title "$RELEASE_NAME" --generate-notes
