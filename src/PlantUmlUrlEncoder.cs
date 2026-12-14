@@ -14,7 +14,6 @@ internal static class PlantUmlUrlEncoder
     private static readonly UTF8Encoding WithoutBom
         = new(encoderShouldEmitUTF8Identifier: false);
 
-    private const string Alphabet = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz-_";
     private const int MaxLength = 2048;
 
     internal static Uri? Encode(Uri serverUrl, string plantuml)
@@ -61,20 +60,48 @@ internal static class PlantUmlUrlEncoder
 
     private static string Encode(byte[] buffer, int bytesWritten)
     {
-        return string.Create(((bytesWritten + 2) / 3) * 4, (buffer, bytesWritten), static (result, state) =>
+        var s = new StringBuilder();
+        for (var i = 0; i < bytesWritten; i += 3)
         {
-            ReadOnlySpan<byte> input = state.buffer.AsSpan(0, state.bytesWritten);
-            for (int i = 0, outputIndex = 0; i < input.Length; i += 3, outputIndex += 4)
-            {
-                int b1 = input[i];
-                int b2 = i + 1 < input.Length ? input[i + 1] : 0;
-                int b3 = i + 2 < input.Length ? input[i + 2] : 0;
+            var b1 = buffer[i];
+            var b2 = i + 1 < bytesWritten ? buffer[i + 1] : (byte)0;
+            var b3 = i + 2 < bytesWritten ? buffer[i + 2] : (byte)0;
+            s.Append(Append3Bytes(b1, b2, b3));
+        }
+        return s.ToString();
+    }
 
-                result[outputIndex] = Alphabet[b1 >> 2];
-                result[outputIndex + 1] = Alphabet[((b1 & 0x03) << 4) | (b2 >> 4)];
-                result[outputIndex + 2] = Alphabet[((b2 & 0x0F) << 2) | (b3 >> 6)];
-                result[outputIndex + 3] = Alphabet[b3 & 0x3F];
-            }
-        });
+    private static char[] Append3Bytes(byte b1, byte b2, byte b3)
+    {
+        var c1 = b1 >> 2;
+        var c2 = (b1 & 0x3) << 4 | b2 >> 4;
+        var c3 = (b2 & 0xF) << 2 | b3 >> 6;
+        var c4 = b3 & 0x3F;
+        return
+        [
+            EncodeByte((byte) (c1 & 0x3F)),
+            EncodeByte((byte) (c2 & 0x3F)),
+            EncodeByte((byte) (c3 & 0x3F)),
+            EncodeByte((byte) (c4 & 0x3F))
+         ];
+    }
+
+    private static char EncodeByte(byte b)
+    {
+        var ascii = Encoding.ASCII;
+        if (b < 10)
+            return ascii.GetChars([(byte)(48 + b)])[0];
+        b -= 10;
+        if (b < 26)
+            return ascii.GetChars([(byte)(65 + b)])[0];
+        b -= 26;
+        if (b < 26)
+            return ascii.GetChars([(byte)(97 + b)])[0];
+        b -= 26;
+        if (b == 0)
+            return '-';
+        if (b == 1)
+            return '_';
+        return '?';
     }
 }

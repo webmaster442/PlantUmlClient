@@ -3,14 +3,23 @@
 // This code is licensed under MIT license (see LICENSE for details)
 //-----------------------------------------------------------------------------
 
+using System.Text;
+
 using PlantUmlClient;
 
 try
 {
+    Console.OutputEncoding = Encoding.UTF8;
+
     Arguments arguments = new();
     if (!arguments.Parse(args))
     {
         return ExitCodes.InvalidArguments;
+    }
+
+    if (!Console.IsInputRedirected)
+    {
+        Console.Error.WriteLine("Enter PlantUML, then press Ctrl+Z and Enter (Windows) or Ctrl+D (Linux/macOS).");
     }
 
     string plantuml = Console.In.ReadToEnd();
@@ -27,7 +36,9 @@ try
 
     await cache.EvictAsync(timeOutCts.Token);
 
-    Uri? uri = PlantUmlUrlEncoder.Encode(arguments.ServerUrl, plantuml);
+    var lineEndingNormalized = plantuml.ReplaceLineEndings("\n");
+
+    Uri? uri = PlantUmlUrlEncoder.Encode(arguments.ServerUrl, lineEndingNormalized);
 
     if (uri == null)
     {

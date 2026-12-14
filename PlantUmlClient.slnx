@@ -6,4 +6,5 @@
     <File Path="readme.md" />
   </Folder>
   <Project Path="src/PlantUmlClient.csproj" />
+  <Project Path="Test/PlantumlClient.Test.csproj" />
 </Solution>
