@@ -1,4 +1,9 @@
-﻿using System.Buffers;
+﻿//-----------------------------------------------------------------------------
+// (c) 2026 Ruzsinszki Gábor
+// This code is licensed under MIT license (see LICENSE for details)
+//-----------------------------------------------------------------------------
+
+using System.Buffers;
 using System.IO.Compression;
 using System.Text;
 
@@ -12,7 +17,7 @@ internal static class PlantUmlUrlEncoder
     private const string Alphabet = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz-_";
     private const int MaxLength = 2048;
 
-    internal static Uri? Encode(string plantuml)
+    internal static Uri? Encode(Uri serverUrl, string plantuml)
     {
         byte[] input = ArrayPool<byte>.Shared.Rent(WithoutBom.GetByteCount(plantuml));
         try
@@ -28,7 +33,15 @@ internal static class PlantUmlUrlEncoder
                         return null;
                     }
                     var request = Encode(buffer, bytesWritten);
-                    return new Uri($"https://www.plantuml.com/plantuml/svg/{request}");
+
+                    var urlBuilder = new UriBuilder
+                    {
+                        Host = serverUrl.Host,
+                        Scheme = serverUrl.Scheme,
+                        Path = $"{serverUrl.AbsolutePath.TrimEnd('/')}/svg/{request}"
+                    };
+
+                    return urlBuilder.Uri;
                 }
                 else
                 {

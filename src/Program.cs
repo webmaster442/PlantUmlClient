@@ -1,7 +1,18 @@
-﻿using PlantUmlClient;
+﻿//-----------------------------------------------------------------------------
+// (c) 2026 Ruzsinszki Gábor
+// This code is licensed under MIT license (see LICENSE for details)
+//-----------------------------------------------------------------------------
+
+using PlantUmlClient;
 
 try
 {
+    Arguments arguments = new();
+    if (!arguments.Parse(args))
+    {
+        return ExitCodes.InvalidArguments;
+    }
+
     string plantuml = Console.In.ReadToEnd();
 
     if (string.IsNullOrEmpty(plantuml))
@@ -10,9 +21,13 @@ try
         return ExitCodes.NoInput;
     }
 
-    var cache = new ZipCache();
+    using var cache = new ZipCache();
 
-    Uri? uri = PlantUmlUrlEncoder.Encode(plantuml);
+    using var timeOutCts = new CancellationTokenSource(TimeSpan.FromSeconds(arguments.TimeoutSeconds));
+
+    await cache.EvictAsync(timeOutCts.Token);
+
+    Uri? uri = PlantUmlUrlEncoder.Encode(arguments.ServerUrl, plantuml);
 
     if (uri == null)
     {
@@ -30,11 +45,11 @@ try
     else
     {
         using var client = new HttpClient();
-        using HttpResponseMessage response = await client.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, CancellationToken.None);
+        using HttpResponseMessage response = await client.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, timeOutCts.Token);
         if (response.IsSuccessStatusCode)
         {
             Stream responseStream = await response.Content.ReadAsStreamAsync();
-            string cachedResult = await cache.Store(uri, responseStream, CancellationToken.None);
+            string cachedResult = await cache.Store(uri, responseStream, timeOutCts.Token);
             Console.Write(cachedResult);
             return ExitCodes.Success;
         }

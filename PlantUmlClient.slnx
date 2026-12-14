@@ -3,6 +3,7 @@
     <File Path=".editorconfig" />
     <File Path=".github/workflows/release.yml" />
     <File Path=".gitignore" />
+    <File Path="readme.md" />
   </Folder>
   <Project Path="src/PlantUmlClient.csproj" />
 </Solution>

@@ -1,16 +1,28 @@
-﻿using System.IO.Compression;
+﻿//-----------------------------------------------------------------------------
+// (c) 2026 Ruzsinszki Gábor
+// This code is licensed under MIT license (see LICENSE for details)
+//-----------------------------------------------------------------------------
+
+using System.IO.Compression;
 using System.Text;
 
 namespace PlantUmlClient;
 
 internal sealed class ZipCache : IDisposable
 {
+    private const long DefaultMaximumCacheSizeBytes = 25 * 1024 * 1024;
+
     private readonly ZipArchive _archive;
 
-    public ZipCache()
+    public long MaximumCacheSizeBytes { get; }
+
+    public ZipCache(long maximumCacheSizeBytes = DefaultMaximumCacheSizeBytes)
     {
+        ArgumentOutOfRangeException.ThrowIfNegative(maximumCacheSizeBytes);
+
         var path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".plantumlcache");
 
+        MaximumCacheSizeBytes = maximumCacheSizeBytes;
         _archive = ZipFile.Open(path, ZipArchiveMode.Update);
     }
 
@@ -95,4 +107,32 @@ internal sealed class ZipCache : IDisposable
 
         return await reader.ReadToEndAsync(cancellationToken);
     }
+
+    public async Task EvictAsync(CancellationToken cancellationToken = default)
+    {
+        await Task.Run(() =>
+        {
+            List<ZipArchiveEntry> entries = _archive.Entries
+                .OrderBy(entry => entry.LastWriteTime)
+                .ToList();
+
+            long currentSize = entries.Sum(entry => entry.Length);
+
+            while (currentSize > MaximumCacheSizeBytes && entries.Count > 0)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+
+                List<ZipArchiveEntry> oldestEntries = entries.Take(10).ToList();
+                foreach (ZipArchiveEntry entry in oldestEntries)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    currentSize -= entry.Length;
+                    entry.Delete();
+                }
+
+                entries.RemoveRange(0, oldestEntries.Count);
+            }
+        }, cancellationToken).ConfigureAwait(false);
+    }
+
 }
