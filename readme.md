@@ -32,6 +32,8 @@ The client is written in C# and it's published with .NET AOT compilation for Lin
 
 ## Arguments
 
-- `--server`: Optional argument. The URL of the PlantUML server to use for rendering. Defaults to `https://www.plantuml.com/plantuml`.
+- `--server <url>`: Optional argument. The URL of the PlantUML server to use for rendering. Defaults to `https://www.plantuml.com/plantuml`.
 
-- `--timeout`: Optional argument. The timeout in seconds for HTTP requests to the PlantUML server. Must be at least 5 seconds. Defaults to 15 seconds.
+- `--timeout <seconds>`: Optional argument. The timeout in seconds for HTTP requests to the PlantUML server. Must be at least 5 seconds. Defaults to 15 seconds.
+
+- `--post`: Optional flag. If specified, the client will use HTTP POST requests instead of GET requests for rendering. Recommended for large diagrams that may exceed the URL length limit of GET requests.

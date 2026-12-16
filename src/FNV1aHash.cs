@@ -7,14 +7,35 @@ namespace PlantUmlClient;
 
 internal sealed class FNV1aHash
 {
-    internal static ulong ComputeHash(string str)
+    private ulong _hash;
+
+    public FNV1aHash()
     {
-        ulong hash = 14695981039346656037UL;
+        _hash = 14695981039346656037UL;
+    }
+
+    public FNV1aHash Append(string str)
+    {
         foreach (char c in str)
         {
-            hash ^= c;
-            hash *= 1099511628211UL;
+            _hash ^= c;
+            _hash *= 1099511628211UL;
         }
-        return hash;
+        return this;
+    }
+
+    public FNV1aHash Append(int value)
+    {
+        foreach (byte b in BitConverter.GetBytes(value))
+        {
+            _hash ^= b;
+            _hash *= 1099511628211UL;
+        }
+        return this;
+    }
+
+    public override string ToString()
+    {
+        return _hash.ToString("X16");
     }
 }

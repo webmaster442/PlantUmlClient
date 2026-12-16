@@ -9,12 +9,15 @@ internal sealed class Arguments
 {
     public Uri ServerUrl { get; private set; }
 
+    public HttpMethod HttpMethod { get; private set; }
+
     public int TimeoutSeconds { get; private set; }
 
     public Arguments()
     {
         ServerUrl = new Uri("https://www.plantuml.com/plantuml");
         TimeoutSeconds = 15;
+        HttpMethod = HttpMethod.Get;
     }
 
     public bool Parse(string[] args)
@@ -48,8 +51,26 @@ internal sealed class Arguments
             }
         }
 
+        if (TryGetFlag(args, "--post"))
+        {
+            HttpMethod = HttpMethod.Post;
+        }
 
         return true;
+    }
+
+    private static bool TryGetFlag(string[] args, string flag)
+    {
+        for (int i = 0; i < args.Length; i++)
+        {
+            string current = args[i];
+            string? next = i + 1 < args.Length ? args[i + 1] : null;
+            if (current == flag && (next == null || next?.StartsWith("--") == true))
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static bool TryGetValue(string[] args, string argument, out string? foundValue)

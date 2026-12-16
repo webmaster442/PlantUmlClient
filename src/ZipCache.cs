@@ -6,6 +6,8 @@
 using System.IO.Compression;
 using System.Text;
 
+using Microsoft.Win32.SafeHandles;
+
 namespace PlantUmlClient;
 
 internal sealed class ZipCache : IDisposable
@@ -31,15 +33,17 @@ internal sealed class ZipCache : IDisposable
         _archive.Dispose();
     }
 
-    private static string Encode(Uri uri)
+    private static string Encode(string uml, HttpMethod method)
     {
-        ulong hash = FNV1aHash.ComputeHash(uri.ToString());
-        return hash.ToString("X16");
+        return new FNV1aHash()
+            .Append(uml)
+            .Append(method.ToString())
+            .ToString();
     }
 
-    public async Task<string> Store(Uri uri, Stream response, CancellationToken cancellationToken)
+    public async Task<string> Store(string uml, HttpMethod method, string response, CancellationToken cancellationToken)
     {
-        string entryName = Encode(uri);
+        string entryName = Encode(uml, method);
 
         _archive.GetEntry(entryName)?.Delete();
 
@@ -47,53 +51,16 @@ internal sealed class ZipCache : IDisposable
 
         await using Stream target = await entry.OpenAsync(cancellationToken);
 
-        return await CacheAndRead(response, target, cancellationToken);
+        using var writer = new StreamWriter(target, Encoding.UTF8, leaveOpen: true);
+
+        await writer.WriteAsync(response, cancellationToken);
+
+        return response;
     }
 
-    private static async Task<string> CacheAndRead(Stream response, Stream target, CancellationToken cancellationToken)
+    public async Task<string?> Retrieve(string plantUmlCode, HttpMethod method, CancellationToken cancellationToken)
     {
-        await using Stream destination = target;
-        byte[] byteBuffer = new byte[8192];
-        char[] charBuffer = new char[Encoding.UTF8.GetMaxCharCount(byteBuffer.Length)];
-        Decoder decoder = Encoding.UTF8.GetDecoder();
-        StringBuilder content = new();
-        bool firstCharacter = true;
-
-        void AppendDecoded(int count)
-        {
-            int start = 0;
-            if (firstCharacter && count > 0)
-            {
-                firstCharacter = false;
-                if (charBuffer[0] == '\uFEFF')
-                {
-                    start = 1;
-                }
-            }
-
-            if (count > start)
-            {
-                content.Append(charBuffer, start, count - start);
-            }
-        }
-
-        int bytesRead;
-        while ((bytesRead = await response.ReadAsync(byteBuffer.AsMemory(), cancellationToken)) > 0)
-        {
-            await destination.WriteAsync(byteBuffer.AsMemory(0, bytesRead), cancellationToken);
-            int charsRead = decoder.GetChars(byteBuffer, 0, bytesRead, charBuffer, 0, false);
-            AppendDecoded(charsRead);
-        }
-
-        int finalCharsRead = decoder.GetChars(Array.Empty<byte>(), 0, 0, charBuffer, 0, true);
-        AppendDecoded(finalCharsRead);
-        await destination.FlushAsync(cancellationToken);
-        return content.ToString();
-    }
-
-    public async Task<string?> Retrieve(Uri uri, CancellationToken cancellationToken)
-    {
-        string entryName = Encode(uri);
+        string entryName = Encode(plantUmlCode, method);
 
         ZipArchiveEntry? entry = _archive.GetEntry(entryName);
 

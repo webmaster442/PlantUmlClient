@@ -3,6 +3,7 @@
 // This code is licensed under MIT license (see LICENSE for details)
 //-----------------------------------------------------------------------------
 
+using System.Diagnostics;
 using System.Text;
 
 using PlantUmlClient;
@@ -36,17 +37,9 @@ try
 
     await cache.EvictAsync(timeOutCts.Token);
 
-    var lineEndingNormalized = plantuml.ReplaceLineEndings("\n");
+    using var client = new PlantUmlServerClient(arguments.ServerUrl);
 
-    Uri? uri = PlantUmlUrlEncoder.Encode(arguments.ServerUrl, lineEndingNormalized);
-
-    if (uri == null)
-    {
-        Console.Error.WriteLine("Failed to encode PlantUML diagram.");
-        return ExitCodes.EncodingError;
-    }
-
-    string? result = await cache.Retrieve(uri, CancellationToken.None);
+    string? result = await cache.Retrieve(plantuml, arguments.HttpMethod, timeOutCts.Token);
 
     if (!string.IsNullOrEmpty(result))
     {
@@ -55,20 +48,21 @@ try
     }
     else
     {
-        using var client = new HttpClient();
-        using HttpResponseMessage response = await client.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, timeOutCts.Token);
-        if (response.IsSuccessStatusCode)
+        PlantumlResult renderResult = await client.RenderAsync(plantuml, arguments.HttpMethod, timeOutCts.Token);
+        if (renderResult is Error error)
         {
-            Stream responseStream = await response.Content.ReadAsStreamAsync();
-            string cachedResult = await cache.Store(uri, responseStream, timeOutCts.Token);
+            Console.Error.WriteLine(error.Message);
+            return error.ExitCode;
+        }
+        else if (renderResult is string responseString)
+        {
+            string cachedResult = await cache.Store(plantuml, arguments.HttpMethod, responseString, timeOutCts.Token);
             Console.Write(cachedResult);
+
             return ExitCodes.Success;
         }
-        else
-        {
-            Console.Error.WriteLine($"Failed to retrieve PlantUML diagram. HTTP Status: {response.StatusCode}");
-            return ExitCodes.HttpError;
-        }
+
+        throw new UnreachableException("Unexpected result from PlantUML server.");
     }
 }
 catch (Exception ex)
