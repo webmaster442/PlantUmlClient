@@ -63,7 +63,7 @@ jobs:
           sudo apt-get install -y clang zlib1g-dev
       - name: Publish Native AOT executable
         shell: pwsh
-        run: dotnet publish PlantUmlClient.slnx --configuration Release --runtime ${{ matrix.runtime }} --self-contained true -p:PublishAot=true --output (Join-Path $env:RUNNER_TEMP 'publish')
+        run: dotnet publish src/PlantUmlClient.csproj --configuration Release --runtime ${{ matrix.runtime }} --self-contained true -p:PublishAot=true --output (Join-Path $env:RUNNER_TEMP 'publish')
       - name: Include README in package
         shell: pwsh
         run: Copy-Item readme.md (Join-Path $env:RUNNER_TEMP 'publish\readme.md')
