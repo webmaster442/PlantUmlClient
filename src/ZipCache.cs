@@ -6,31 +6,48 @@
 using System.IO.Compression;
 using System.Text;
 
-using Microsoft.Win32.SafeHandles;
-
 namespace PlantUmlClient;
 
 internal sealed class ZipCache : IDisposable
 {
     private const long DefaultMaximumCacheSizeBytes = 25 * 1024 * 1024;
 
-    private readonly ZipArchive _archive;
+    private ZipArchive? _archive;
+    private bool _disposed;
 
     public long MaximumCacheSizeBytes { get; }
 
     public ZipCache(long maximumCacheSizeBytes = DefaultMaximumCacheSizeBytes)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(maximumCacheSizeBytes);
+        MaximumCacheSizeBytes = maximumCacheSizeBytes;
+    }
 
+    public async Task OpenAsync(CancellationToken cancellationToken)
+    {
         var path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".plantumlcache");
 
-        MaximumCacheSizeBytes = maximumCacheSizeBytes;
-        _archive = ZipFile.Open(path, ZipArchiveMode.Update);
+        const int retryCount = 3;
+        for (int i = 0; i < retryCount; i++)
+        {
+            try
+            {
+                _archive = ZipFile.Open(path, ZipArchiveMode.Update);
+                return;
+            }
+            catch (IOException)
+            {
+                await Task.Delay(1000, cancellationToken);
+            }
+        }
+
+        throw new IOException($"Failed to open the cache file '{path}' after {retryCount} attempts.");
     }
 
     public void Dispose()
     {
-        _archive.Dispose();
+        _archive?.Dispose();
+        _disposed = true;
     }
 
     private static string Encode(string uml, HttpMethod method)
@@ -43,6 +60,13 @@ internal sealed class ZipCache : IDisposable
 
     public async Task<string> Store(string uml, HttpMethod method, string response, CancellationToken cancellationToken)
     {
+        if (_archive == null)
+        {
+            throw new InvalidOperationException($"Cache is not opened. Call {nameof(OpenAsync)} before using the cache.");
+        }
+
+        ObjectDisposedException.ThrowIf(_disposed, this);
+
         string entryName = Encode(uml, method);
 
         _archive.GetEntry(entryName)?.Delete();
@@ -60,6 +84,13 @@ internal sealed class ZipCache : IDisposable
 
     public async Task<string?> Retrieve(string plantUmlCode, HttpMethod method, CancellationToken cancellationToken)
     {
+        if (_archive == null)
+        {
+            throw new InvalidOperationException($"Cache is not opened. Call {nameof(OpenAsync)} before using the cache.");
+        }
+
+        ObjectDisposedException.ThrowIf(_disposed, this);
+
         string entryName = Encode(plantUmlCode, method);
 
         ZipArchiveEntry? entry = _archive.GetEntry(entryName);
@@ -77,6 +108,13 @@ internal sealed class ZipCache : IDisposable
 
     public async Task EvictAsync(CancellationToken cancellationToken = default)
     {
+        if (_archive == null)
+        {
+            throw new InvalidOperationException($"Cache is not opened. Call {nameof(OpenAsync)} before using the cache.");
+        }
+
+        ObjectDisposedException.ThrowIf(_disposed, this);
+
         await Task.Run(() =>
         {
             List<ZipArchiveEntry> entries = _archive.Entries

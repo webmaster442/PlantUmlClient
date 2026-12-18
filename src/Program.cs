@@ -35,6 +35,7 @@ try
 
     using var timeOutCts = new CancellationTokenSource(TimeSpan.FromSeconds(arguments.TimeoutSeconds));
 
+    await cache.OpenAsync(timeOutCts.Token);
     await cache.EvictAsync(timeOutCts.Token);
 
     using var client = new PlantUmlServerClient(arguments.ServerUrl);
